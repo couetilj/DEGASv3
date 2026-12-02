@@ -113,7 +113,7 @@ def run_task(rd: RunDir, cfg: RunConfig, prep: dict, bulk, task: dict, device) -
         losses, model = fit_one(cfg, bulk.outcome_type, px, y[tr], sx, classes, genes, seed,
                                 task["fold_id"], device, d / "checkpoint.pt", task["size"])
         losses.to_csv(d / "losses.csv", index=False)
-        pred = bulk.pheno.iloc[te].drop(columns=[c for c in ("patient_id", "dataset") if c in bulk.pheno.columns]).copy()
+        pred = bulk.pheno.iloc[te].drop(columns=[c for c in ("dataset",) if c in bulk.pheno.columns]).copy()
         pred.insert(0, "sample_id", bulk.pheno.index[te])
         pred.insert(1, "fold_id", task["fold_id"])
         pred["score"] = predict_scores(model, pxt)

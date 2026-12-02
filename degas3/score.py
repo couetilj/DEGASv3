@@ -271,7 +271,7 @@ def cli_score(args: argparse.Namespace) -> int:
     if cfg.rank_scope == "sample":
         groups = meta["sample" if cfg.sample_col else "donor"].to_numpy()
     pct, ens = rank_ensemble(raw, groups)
-    df = meta[["cell_id", "donor", "cluster", "sample", "label"]].copy()
+    df = meta[["cell_id", "donor", "cluster", "sample", "label", "dataset"]].copy()
     for j, s in enumerate(sizes):
         df[f"raw_size_{s:04d}"] = raw[:, j]
     for j, s in enumerate(sizes):

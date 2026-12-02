@@ -256,12 +256,27 @@ def run_cside(run: str | Path, args: Optional[argparse.Namespace] = None, force:
     spatial_modality(cfg, ("st_spot",), "cside")
     status = r_status()
     prev = rd.read_complete("cside")
-    if prev and not force and (prev.get("status") == "complete" or not status["spacexr"]):
+    cdir = rd.path("cside")
+    rctd_dir = cdir / "rctd"
+    pop_src = rctd_dir / "population_de"
+    has_manual = pop_src.is_dir() and bool(list(pop_src.glob("*_pop_DE.csv")) or list(pop_src.glob("*_pop_DE_all.csv")))
+    if prev and not force and (prev.get("status") == "complete" or (not status["spacexr"] and not has_manual)):
         log.info("cside already %s; skipping (use --force to redo).", prev.get("status"))
         return prev
     max_cores = int(getattr(args, "max_cores", None) or min(8, os.cpu_count() or 1))
     fdr = float(getattr(args, "fdr", None) or 0.05)
     threshold = int(getattr(args, "cell_type_threshold", None) if getattr(args, "cell_type_threshold", None) is not None else 10)
+    if has_manual and not force:
+        summary = parse_population_de(rctd_dir, cdir / "population_de")
+        for f in sorted((cdir / "population_de").glob("*_pop_DE_all.csv")) or sorted((cdir / "population_de").glob("*_pop_DE.csv")):
+            df = pd.read_csv(f)
+            ct = str(df["cell_type"].iloc[0]) if "cell_type" in df.columns and len(df) else f.stem
+            volcano(df, ct, cdir / "population_de" / f"volcano_{safe_name(ct)}", fdr)
+        payload = {**(prev or {}), "modality": cfg.modality, "r": status, "fdr": fdr,
+                   "cell_type_threshold": threshold, "status": "complete",
+                   "summary": summary.to_dict(orient="records")}
+        rd.write_complete("cside", payload)
+        return payload
 
     adata, samples, xy = read_spatial_cells(rd, cfg)
     scores = read_cell_scores(rd, adata.obs_names)

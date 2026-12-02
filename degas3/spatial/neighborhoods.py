@@ -386,7 +386,7 @@ def run_neighborhoods(run: str | Path, force: bool = False) -> dict:
             pooled = sparse.csr_matrix(M @ X)
             blocks[f"counts_k{t}"] = pooled
             blocks[f"membership_k{t}"] = M
-            raw = score_pools(pooled, genes, models, cfg.already_log)
+            raw = score_pools(pooled, genes, models, already_log=False)
             perc, ens = ensemble_from_raw(raw)
             df = pd.DataFrame({"seed_cell_id": obs_ids[pool_seeds], "target_cells": t, "radius": r,
                                "n_cells": np.diff(M.indptr), "x": xy[pool_seeds, 0], "y": xy[pool_seeds, 1]})

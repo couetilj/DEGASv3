@@ -201,7 +201,7 @@ class DegasModel:
         if self.has_cell_head:
             self.high_reso_label = torch.as_tensor(cell_batch["label"], dtype=torch.long, device=dev)
         if self.cox:
-            self.low_reso_time = torch.as_tensor(patient_batch["time"], dtype=torch.long, device=dev)
+            self.low_reso_time = torch.as_tensor(patient_batch["time"], dtype=torch.float32, device=dev)
             self.low_reso_status = torch.as_tensor(patient_batch["status"], dtype=torch.float32, device=dev)
         else:
             self.low_reso_label = torch.as_tensor(patient_batch["label"], dtype=torch.long, device=dev)

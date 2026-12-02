@@ -300,11 +300,15 @@ def run_explain(run: str | Path) -> dict:
     from degas3.io.sc import get_counts
 
     cfg = RunConfig.load(rd.root)
-    scores = pd.read_csv(scores_path)
+    scores = pd.read_csv(scores_path, dtype=str, keep_default_na=False)
     scores["cell_id"] = scores["cell_id"].astype(str)
-    has_donor = bool(cfg.donor_col) and "donor" in scores and scores["donor"].notna().any()
+    scores["ensemble_score"] = scores["ensemble_score"].astype(float)
+    if "cluster" not in scores.columns:
+        scores["cluster"] = "all"
+    scores["cluster"] = scores["cluster"].replace("", "all")
+    has_donor = bool(cfg.donor_col) and "donor" in scores.columns and bool((scores["donor"] != "").any())
     if has_donor:
-        scores = scores[scores["donor"].notna()]
+        scores = scores[scores["donor"] != ""]
     adata = ad.read_h5ad(rd.cells_h5ad)
     cell_pos_all = pd.Index(adata.obs_names.astype(str)).get_indexer(scores["cell_id"])
     if (cell_pos_all < 0).any():

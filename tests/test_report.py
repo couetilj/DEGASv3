@@ -104,3 +104,15 @@ def test_methods_only_for_ran_stages(run):
     from degas3.config import RunConfig
     t = methods_text(rd, RunConfig.load(run), None)
     assert "## Pathways" not in t and "## Data and preprocessing" in t
+
+
+def test_report_lists_skipped_de_clusters_in_limitations(run):
+    _full(run)
+    d = run / "de" / "c2"
+    d.mkdir(parents=True)
+    (d / "method.json").write_text(json.dumps({
+        "cluster": "c2", "method": None, "status": "skipped", "skipped_reason": "fewer than 2 cells in a group",
+    }))
+    text = build_report(run).read_text()
+    lim = text[text.index("<h2>Limitations</h2>"):text.index("<h2>Provenance</h2>")]
+    assert "c2: fewer than 2 cells in a group" in lim

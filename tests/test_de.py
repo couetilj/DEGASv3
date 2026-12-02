@@ -151,3 +151,17 @@ def test_constant_label_skips_clinical_contrast(tmp_path, sim_dir):
     done = json.loads((run / "de" / "complete.json").read_text())
     assert done["clinical_contrast"] is False and "same clinical label" in done["clinical_skipped_reason"]
     assert not list((run / "de").glob("*/clinical"))
+
+
+def test_clinical_contrast_uses_dataset_column(tmp_path, sim_dir):
+    run, manifest = make_run(tmp_path, sim_dir, models=False)
+    p = run / "scores" / "cell_scores.csv.gz"
+    df = pd.read_csv(p, dtype=str, keep_default_na=False)
+    # Assign 2 balanced datasets across the 8 donors (donor1..4 -> dsA, donor5..8 -> dsB)
+    ds_map = {f"donor{i}": ("dsA" if i <= 4 else "dsB") for i in range(1, 9)}
+    df["dataset"] = df["donor"].map(ds_map)
+    df["sample"] = ""
+    df.to_csv(p, index=False)
+    assert run_de(run) == 0
+    cm = json.loads((run / "de" / manifest["affected_cluster"] / "clinical" / "method.json").read_text())
+    assert cm["status"] == "complete" and cm["design"] == "~ dataset + label"

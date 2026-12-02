@@ -71,6 +71,39 @@ def test_bootstrap_means_cover_point_estimate():
         assert boot[:, j].mean() == pytest.approx(auroc(fr["outcome"], fr["score"]), abs=0.03)
 
 
+def test_bootstrap_resamples_by_patient_not_sample():
+    # 4 patients per class, each with 10 repeated samples carrying that patient's score.
+    # Patient-clustered SE must be much larger than sample-level SE.
+    pids = [f"P{p}" for p in range(8) for _ in range(10)]
+    y = np.array([0] * 40 + [1] * 40)
+    pat_scores = [0.1, 0.2, 0.3, 0.7, 0.25, 0.6, 0.8, 0.9]
+    s = np.repeat(pat_scores, 10)
+    fr_pat = pd.DataFrame({"sample_id": [f"s{i:02d}" for i in range(80)], "patient_id": pids,
+                           "outcome": y, "score": s, "size": 10})
+    fr_samp = fr_pat.drop(columns=["patient_id"])
+    se_pat = np.std(bootstrap_fold_means("binary", [fr_pat], [10], 500, 0)[:, 0], ddof=1)
+    se_samp = np.std(bootstrap_fold_means("binary", [fr_samp], [10], 500, 0)[:, 0], ddof=1)
+    assert se_pat > 2.0 * se_samp
+
+
+def test_end_to_end_recovers_planted_signal(sim_dir, tmp_path):
+    import anndata as ad
+
+    run = make_run(sim_dir, tmp_path / "signal", "binary", sizes=[60], folds=2,
+                   cv_seeds=1, final_seeds=1, iterations=60, bootstraps=50)
+    for argv in (["prepare", run], ["train", run, "--all", "--allow-cpu"], ["select", run],
+                 ["fit", run, "--all", "--allow-cpu"], ["score", run]):
+        run_cli(*argv)
+    sel = json.loads((run / "cv" / "selection.json").read_text())
+    assert sel["best_mean"] > 0.8
+    scores = pd.read_csv(run / "scores" / "cell_scores.csv.gz")
+    adata = ad.read_h5ad(sim_dir / "cells.h5ad")
+    truth = json.loads((sim_dir / "simulate_manifest.json").read_text())
+    c1 = adata.obs["cell_type"].to_numpy() == truth["affected_cluster"]
+    act = adata.obs["planted_active"].to_numpy(bool)[c1]
+    assert auroc(act.astype(int), scores["ensemble_score"].to_numpy()[c1]) > 0.7
+
+
 def test_rank_ensemble_hand_computed_and_not_reranked():
     raw = np.array([[0.1, 5.0], [0.3, 5.0], [0.2, 1.0], [0.9, 2.0]])
     pct, ens = rank_ensemble(raw)

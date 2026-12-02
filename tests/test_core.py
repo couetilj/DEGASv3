@@ -69,3 +69,21 @@ def test_cox_sampler_clips_batch():
     px, py, _, _ = _data(True)
     b = PatientBatchSampler(px, py, seed=0, batch_size=200, model_type="BlankCox").batch(0)
     assert len(b["pid"]) == 30
+
+
+def test_cox_preserves_fractional_times_and_zero_event_batch():
+    import torch
+    from degas3.core.losses import NegativeLogLikelihood
+
+    px, _, sx, _ = _data(True)
+    times = np.linspace(0.05, 0.95, len(px))
+    events = np.ones(len(px))
+    py = np.column_stack([times, events])
+    b = PatientBatchSampler(px, py, seed=0, batch_size=20, model_type="BlankCox").batch(0)
+    assert np.issubdtype(b["time"].dtype, np.floating) and len(np.unique(b["time"])) == 20
+    loss_fn = NegativeLogLikelihood("cpu")
+    pred = torch.tensor([[0.2], [0.8], [0.5]], requires_grad=True)
+    loss = loss_fn(pred, torch.tensor([[0.1], [0.5], [0.9]]), torch.zeros((3, 1)))
+    assert torch.isfinite(loss) and loss.item() == 0.0
+    loss.backward()
+    assert torch.isfinite(pred.grad).all()

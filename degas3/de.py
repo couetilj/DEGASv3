@@ -90,7 +90,7 @@ def model_input_genes(run: RunDir) -> tuple[set[str], str]:
         try:
             import torch
 
-            data = torch.load(ck, map_location="cpu", weights_only=False)
+            data = torch.load(ck, map_location="cpu", weights_only=True)
             genes.update(str(g) for g in data["genes"])
             found.append(int(size))
         except Exception as exc:  # noqa: BLE001 - provenance helper must not abort DE
@@ -314,7 +314,12 @@ def clinical_contrast(X: sparse.csr_matrix, genes: list[str], cells: pd.DataFram
         return None, meta_info
 
     keys, mat, n_cells = pseudobulk(X, cells["donor"].to_numpy())
-    donor_tab = cells.groupby("donor").agg(label=("label", "first"), sample=("sample", lambda s: s.mode().iloc[0]))
+    ds_series = cells["dataset"] if "dataset" in cells.columns else pd.Series("", index=cells.index)
+    donor_tab = cells.assign(_dataset=ds_series).groupby("donor").agg(
+        label=("label", "first"),
+        dataset=("_dataset", lambda s: s.mode().iloc[0]),
+        sample=("sample", lambda s: s.mode().iloc[0]),
+    )
     tab = pd.DataFrame({"donor": keys, "n_cells": n_cells}).merge(donor_tab, left_on="donor", right_index=True)
     tab["library_size"] = np.asarray(mat.sum(axis=1)).ravel().astype(int)
     keep = (tab["n_cells"] >= cfg.min_cells).to_numpy()
@@ -327,14 +332,15 @@ def clinical_contrast(X: sparse.csr_matrix, genes: list[str], cells: pd.DataFram
                     f"got {meta_info['donors_per_label']}")
     cols = ["label"]
     design, mode = "~ label", "clinical"
-    if tab["sample"].nunique() >= 2 and _estimable(tab.assign(dataset=tab["sample"]), ["dataset", "label"]):
-        tab["dataset"] = tab["sample"]
+    batch_col = "dataset" if (tab["dataset"] != "").any() else "sample"
+    if tab[batch_col].nunique() >= 2 and _estimable(tab.assign(dataset=tab[batch_col]), ["dataset", "label"]):
+        tab["dataset"] = tab[batch_col]
         design = "~ dataset + label"
         cols = ["dataset", "label"]
-    elif tab["sample"].nunique() >= 2:
-        meta_info["dataset_note"] = "sample column confounded with label; fitted ~ label"
+    elif tab[batch_col].nunique() >= 2:
+        meta_info["dataset_note"] = f"{batch_col} column confounded with label; fitted ~ label"
     tab["sample_id"] = tab["donor"]
-    out_cols = ["sample_id", "donor", "label"] + (["dataset"] if "dataset" in tab else []) + ["n_cells", "library_size"]
+    out_cols = ["sample_id", "donor", "label"] + (["dataset"] if "dataset" in cols else []) + ["n_cells", "library_size"]
     meta = tab.set_index("sample_id")[cols]
     try:
         res, used, info = _fit(mat.toarray(), genes, meta, tab[out_cols], dest, mode, engine, design,
@@ -457,7 +463,7 @@ def run_de(run: RunDir, cfg: RunConfig) -> dict:
     if set(groups["cell_id"]) != set(adata.obs_names):
         raise ValueError("cell ids in strata/cell_groups.csv.gz differ from inputs/cells.h5ad; "
                          "re-run score and stratify on the same inputs.")
-    cells = scores.set_index("cell_id").loc[adata.obs_names, ["donor", "cluster", "sample", "label"]].copy()
+    cells = scores.set_index("cell_id").loc[adata.obs_names, ["donor", "cluster", "sample", "label", "dataset"]].copy()
     cells["group"] = groups.set_index("cell_id").loc[adata.obs_names, "group"].to_numpy()
     cells["label"] = [_norm_label(v) if v != "" else "" for v in cells["label"]]
     has_label = bool((cells["label"] != "").all())

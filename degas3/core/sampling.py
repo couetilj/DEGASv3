@@ -80,7 +80,7 @@ class PatientBatchSampler:
         if self.cox:
             if y.ndim != 2 or y.shape[1] != 2:
                 raise ValueError("Cox outcome must be an (n, 2) array of time and event.")
-            self.time = y[:, 0].astype(int).reshape(-1)
+            self.time = y[:, 0].astype(np.float64).reshape(-1)
             self.status = y[:, 1].reshape(-1)
         else:
             if y.ndim > 1:

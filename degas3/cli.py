@@ -101,7 +101,7 @@ def _cmd_init(args: argparse.Namespace) -> int:
         modality=args.modality, donor_col=args.donor_col, cluster_col=args.cluster_col,
         label_col=args.label_col, sample_col=args.sample_col, dataset_col=args.dataset_col,
         patient_col=args.patient_col, pheno_id_col=args.pheno_id_col, spatial_key=args.spatial_key,
-        already_log=args.already_log, force=args.force,
+        gene_map=args.gene_map, already_log=args.already_log, force=args.force,
         **{k: v for k, v in (("model", args.model), ("cv", args.cv), ("feature_selection", args.feature_selection),
                              ("rank_scope", args.rank_scope)) if v is not None},
     )
@@ -193,6 +193,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--sample-col", default=None, help="cell metadata column with the section/acquisition id")
     sp.add_argument("--pheno-id-col", default="sample_id")
     sp.add_argument("--spatial-key", default=None)
+    sp.add_argument("--gene-map", default=None, help="two-column CSV/TSV mapping source gene ids to target ids")
     sp.add_argument("--already-log", action="store_true", help="bulk values are log2(count+1)")
     sp.add_argument("--force", action="store_true", help="overwrite an existing run's inputs")
     sp.add_argument("--model", choices=["auto", "blank", "class"], default=None,

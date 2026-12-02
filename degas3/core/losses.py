@@ -55,4 +55,7 @@ class NegativeLogLikelihood(nn.Module):
         log_loss = torch.exp(risk_pred) * mask
         log_loss = torch.sum(log_loss, dim=0) / torch.sum(mask, dim=0)
         log_loss = torch.log(log_loss).reshape(-1, 1)
-        return -torch.sum((risk_pred - log_loss) * e) / torch.sum(e)
+        n_events = torch.sum(e)
+        if n_events == 0:
+            return risk_pred.sum() * 0.0
+        return -torch.sum((risk_pred - log_loss) * e) / n_events

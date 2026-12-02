@@ -178,6 +178,22 @@ def test_neighborhoods_rejects_spots(tmp_path, sim_dir):
         nb.run_neighborhoods(run.root)
 
 
+def test_neighborhoods_ignores_bulk_already_log(tmp_path, sim_dir):
+    run_raw = make_run(tmp_path / "raw", sim_dir, "st_cell", already_log=False)
+    run_log = make_run(tmp_path / "log", sim_dir, "st_cell", already_log=True)
+    # Amplify spatial raw counts so 1.5**raw_sum would overflow if already_log were misapplied
+    for run in (run_raw, run_log):
+        adata = ad.read_h5ad(run.cells_h5ad)
+        adata.X = adata.X * 500
+        adata.write_h5ad(run.cells_h5ad)
+    nb.run_neighborhoods(run_raw.root)
+    nb.run_neighborhoods(run_log.root)
+    a = pd.read_csv(run_raw.path("spatial", "section1", "neighborhoods.csv.gz"))
+    b = pd.read_csv(run_log.path("spatial", "section1", "neighborhoods.csv.gz"))
+    assert np.isfinite(b["ensemble_score"]).all()
+    np.testing.assert_allclose(a["ensemble_score"], b["ensemble_score"])
+
+
 # -- maps ---------------------------------------------------------------------------------------------
 def test_maps_cells_with_and_without_strata(cell_run):
     cells = ad.read_h5ad(cell_run.cells_h5ad)
@@ -278,3 +294,19 @@ def test_parse_population_de_and_volcano(tmp_path):
     assert (tmp_path / "summary.csv").is_file()
     paths = cside.volcano(full, "T", tmp_path / "volcano_T", 0.05)
     assert paths and paths[0].is_file()
+
+
+def test_cside_parses_manual_r_output_without_spacexr(tmp_path, sim_dir, monkeypatch):
+    run = make_run(tmp_path, sim_dir, "st_spot")
+    monkeypatch.setattr(cside, "r_status", lambda: {"rscript": False, "spacexr": False})
+    args = argparse.Namespace(reference=str(sim_dir / "cells.h5ad"), reference_label="cell_type")
+    out1 = cside.run_cside(run.root, args)
+    assert out1["status"] == "exported_only"
+    pop = run.path("cside", "rctd", "population_de")
+    pop.mkdir(parents=True)
+    pd.DataFrame({"gene": ["g1", "g2"], "log_fc": [1.5, -0.8], "p_val": [0.001, 0.02],
+                  "q_val": [0.005, 0.04], "cell_type": "c0"}).to_csv(pop / "c0_pop_DE.csv", index=False)
+    out2 = cside.run_cside(run.root, args)
+    assert out2["status"] == "complete"
+    assert (run.path("cside", "summary.csv")).is_file()
+    assert (run.path("cside", "population_de", "volcano_c0.png")).is_file()

@@ -126,13 +126,21 @@ def bootstrap_fold_means(kind: str, folds: list[pd.DataFrame], sizes: list[int],
     per_fold = []
     for fr in folds:
         first = fr[fr["size"] == sizes[0]].sort_values("sample_id")
-        n = len(first)
         strat = first["outcome" if kind == "binary" else "event"].to_numpy().astype(int)
         d = auroc_pairs(strat) if kind == "binary" else cindex_pairs(first["time"], first["event"])
-        counts = np.zeros((n_boot, n))
-        for s in np.unique(strat):
-            idx = np.flatnonzero(strat == s)
-            counts[:, idx] = rng.multinomial(len(idx), np.full(len(idx), 1 / len(idx)), size=n_boot)
+        pids = (first["patient_id"].astype(str).to_numpy()
+                if "patient_id" in first.columns and first["patient_id"].notna().all()
+                else first["sample_id"].astype(str).to_numpy())
+        order_p = pd.unique(pids)
+        p_map = {p: i for i, p in enumerate(order_p)}
+        p_idx = np.array([p_map[p] for p in pids])
+        m = len(order_p)
+        g_strat = np.array([int(strat[p_idx == i].max()) for i in range(m)])
+        p_counts = np.zeros((n_boot, m))
+        for s in np.unique(g_strat):
+            idx = np.flatnonzero(g_strat == s)
+            p_counts[:, idx] = rng.multinomial(len(idx), np.full(len(idx), 1 / len(idx)), size=n_boot)
+        counts = p_counts[:, p_idx]
         den = ((counts @ d) * counts).sum(1)
         cols = []
         for sz in sizes:
@@ -154,7 +162,7 @@ def collect_predictions(rd: RunDir, cfg: RunConfig, prep: dict) -> pd.DataFrame:
             p = rd.cv_task_dir(t["task"], s) / "heldout_predictions.csv"
             if not p.is_file() or not rd.stage_complete("train", f"task_{t['task']:03d}", f"seed_{s}"):
                 raise ValueError(f"task {t['task']} seed {s} is incomplete; run `degas3 train RUN --all` first.")
-            seeds.append(pd.read_csv(p, dtype={"sample_id": str}))
+            seeds.append(pd.read_csv(p, dtype={"sample_id": str, "patient_id": str}))
         base = seeds[0].copy()
         for other in seeds[1:]:
             if not base["sample_id"].equals(other["sample_id"]):

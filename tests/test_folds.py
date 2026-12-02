@@ -60,3 +60,10 @@ def test_cell_exclusion_by_donor_and_paired_dataset():
     assert not cell_exclusion_mask(adata, cfg, None, ph).any()
     no_pair = RunConfig(donor_col="donor")
     assert cell_exclusion_mask(adata, no_pair, fold, ph).tolist() == [True, True, False, True, False]
+
+
+def test_survival_fully_uncensored_allowed():
+    ph = _pheno(n=20, multi=False, survival=True)
+    ph["event"] = 1
+    folds = make_folds(ph, RunConfig(folds=4))
+    assert len(folds) == 4 and sorted(i for f in folds for i in f["test_idx"]) == list(range(20))

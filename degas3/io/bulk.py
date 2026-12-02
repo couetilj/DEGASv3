@@ -24,11 +24,19 @@ def strip_ensembl_version(name: str) -> str:
     return m.group(1) if m else str(name)
 
 
-def _collapse_duplicate_genes(df: pd.DataFrame) -> pd.DataFrame:
-    """Sum columns that share a gene identifier (samples x genes frame)."""
+def _collapse_duplicate_genes(df: pd.DataFrame, already_log: bool = False) -> pd.DataFrame:
+    """Sum columns that share a gene identifier (samples x genes frame).
+
+    When ``already_log`` is True (log2(count+1)), values are converted to linear counts
+    before summing and transformed back with log2(x+1).
+    """
     if df.columns.is_unique:
         return df
-    log.warning("duplicate gene identifiers after version stripping; summing their counts.")
+    log.warning("duplicate gene identifiers after version stripping/mapping; summing their counts.")
+    if already_log:
+        raw = np.maximum(np.power(2.0, df.to_numpy(dtype=np.float64)) - 1.0, 0.0)
+        raw_df = pd.DataFrame(raw, index=df.index, columns=df.columns)
+        return np.log2(raw_df.T.groupby(level=0, sort=False).sum().T + 1.0)
     return df.T.groupby(level=0, sort=False).sum().T
 
 
@@ -51,8 +59,35 @@ def _read_pheno(pheno: str | Path | pd.DataFrame, id_col: str) -> pd.DataFrame:
 
 
 def _read_table_noindex(path: Path) -> pd.DataFrame:
-    sep = "\t" if path.suffix.lower() in (".tsv", ".txt") else ","
+    sep = "\t" if path.suffix.lower() in (".tsv", ".txt") or path.name.lower().endswith((".tsv.gz", ".txt.gz")) else ","
     return pd.read_csv(path, sep=sep)
+
+
+def load_gene_map(gene_map: str | Path | dict[str, str] | None) -> dict[str, str]:
+    """Read a two-column (source_id, target_id) CSV/TSV gene mapping, stripping Ensembl versions."""
+    if gene_map is None:
+        return {}
+    if isinstance(gene_map, dict):
+        return {
+            strip_ensembl_version(k): strip_ensembl_version(v)
+            for k, v in gene_map.items()
+            if k is not None and v is not None and str(k).strip() and str(v).strip()
+        }
+    p = Path(gene_map)
+    if not p.is_file():
+        raise ValueError(f"gene_map file {p} does not exist.")
+    df = _read_table_noindex(p)
+    if df.shape[1] < 2:
+        raise ValueError(f"gene_map {p} must have at least 2 columns (source_id, target_id); got {df.shape[1]}.")
+    src_col, tgt_col = df.columns[0], df.columns[1]
+    out: dict[str, str] = {}
+    for s, t in zip(df[src_col], df[tgt_col]):
+        if pd.isna(s) or pd.isna(t):
+            continue
+        ss, tt = str(s).strip(), str(t).strip()
+        if ss and tt:
+            out[strip_ensembl_version(ss)] = strip_ensembl_version(tt)
+    return out
 
 
 def _finalize_pheno(
@@ -149,6 +184,7 @@ def load_bulk(
     pheno_id_col: str = "sample_id",
     patient_col: Optional[str] = "patient_id",
     dataset_col: Optional[str] = "dataset",
+    gene_map: str | Path | dict[str, str] | None = None,
 ) -> BulkData:
     """Load bulk expression (csv/tsv[.gz], h5ad, npz) and its phenotype table.
 
@@ -190,8 +226,9 @@ def load_bulk(
     if len(shared) < 4:
         raise ValueError(f"only {len(shared)} samples overlap between expression and phenotype; need at least 4.")
     expr = expr.loc[shared]
-    expr.columns = [strip_ensembl_version(g) for g in expr.columns]
-    expr = _collapse_duplicate_genes(expr)
+    mapping = load_gene_map(gene_map)
+    expr.columns = [mapping.get(strip_ensembl_version(g), strip_ensembl_version(g)) for g in expr.columns]
+    expr = _collapse_duplicate_genes(expr, already_log=already_log)
     pheno, outcome = _finalize_pheno(pheno_df.loc[shared], outcome, patient_col, dataset_col)
     counts = expr.to_numpy(dtype=np.float64)
     if not np.isfinite(counts).all() or (counts < 0).any():

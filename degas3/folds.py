@@ -34,15 +34,25 @@ def _groups(pheno: pd.DataFrame) -> np.ndarray:
 
 
 def _check_test_fold(pheno: pd.DataFrame, test: np.ndarray, name: str) -> None:
-    strata = _strata(pheno)
-    if len(np.unique(strata[test])) < 2:
-        what = "outcome classes" if outcome_kind(pheno) == "binary" else "event and censored samples"
+    if outcome_kind(pheno) == "binary":
+        strata = _strata(pheno)
+        if len(np.unique(strata[test])) < 2:
+            raise ValueError(
+                f"held-out {name} lacks one of the two outcome classes, so its metric is undefined; "
+                "reduce 'folds', merge datasets, or add patients."
+            )
+        if len(np.unique(strata[~test])) < 2:
+            raise ValueError(f"training set for {name} lacks one outcome class; reduce 'folds' or add patients.")
+        return
+    ev = pheno["event"].to_numpy().astype(int)
+    t = pheno["time"].to_numpy(float)
+    if (ev[test] == 1).sum() < 1 or len(np.unique(t[test])) < 2:
         raise ValueError(
-            f"held-out {name} lacks one of the two {what}, so its metric is undefined; "
+            f"held-out {name} has no comparable survival pairs (needs at least 1 event and 2 distinct times); "
             "reduce 'folds', merge datasets, or add patients."
         )
-    if len(np.unique(strata[~test])) < 2:
-        raise ValueError(f"training set for {name} lacks one outcome class; reduce 'folds' or add patients.")
+    if (ev[~test] == 1).sum() < 1 or len(np.unique(t[~test])) < 2:
+        raise ValueError(f"training set for {name} lacks survival events or distinct times; reduce 'folds' or add patients.")
 
 
 def make_folds(pheno: pd.DataFrame, cfg) -> list[dict]:

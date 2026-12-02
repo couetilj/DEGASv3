@@ -95,3 +95,33 @@ def test_intersect_genes(tmp_path):
     res = intersect_genes(b, a, extra_panels=[b.genes[:3]], out_path=tmp_path / "n.json")
     assert res.genes == b.genes[:3]
     assert res.counts["bulk_and_cells"] == 5 and (tmp_path / "n.json").exists()
+
+
+def test_gene_map_and_gzipped_tsv_pheno_and_log_duplicate_collapse(tmp_path):
+    path, pheno, df = _bulk_files(tmp_path, False)
+    # Write gzipped TSV phenotype table
+    pheno_gz = tmp_path / "pheno.tsv.gz"
+    pd.read_csv(pheno).to_csv(pheno_gz, sep="\t", index=False)
+    # Map first two Ensembl genes to the same symbol "SYM0" and the third to "SYM1"
+    gmap = tmp_path / "gene_map.csv"
+    pd.DataFrame({
+        "source": ["ENSG000000010.10", "ENSG000000011.11", "ENSG000000012.12"],
+        "target": ["SYM0", "SYM0", "SYM1"],
+    }).to_csv(gmap, index=False)
+    b_raw = load_bulk(path, pheno_gz, gene_map=gmap)
+    assert "SYM0" in b_raw.genes and "SYM1" in b_raw.genes
+    expected_sym0 = df.iloc[0].to_numpy() + df.iloc[1].to_numpy()
+    np.testing.assert_array_equal(b_raw.counts[:, b_raw.genes.index("SYM0")], expected_sym0)
+    # Same mapping on already_log bulk should match log2(sum_raw + 1)
+    log_path = tmp_path / "log.csv"
+    np.log2(df + 1.0).to_csv(log_path)
+    b_log = load_bulk(log_path, pheno_gz, already_log=True, gene_map=gmap)
+    np.testing.assert_allclose(b_log.counts[:, b_log.genes.index("SYM0")], np.log2(expected_sym0 + 1.0))
+    # Cells also respect gene_map and sum duplicate targets
+    rng = np.random.default_rng(1)
+    raw_c = rng.poisson(2, (10, 3)).astype(np.float32)
+    a = _adata(sparse.csr_matrix(raw_c), genes=["ENSG000000010.99", "ENSG000000011.1", "ENSG000000012.2"])
+    a.write_h5ad(tmp_path / "cells.h5ad")
+    cd = load_cells(tmp_path / "cells.h5ad", gene_map=gmap)
+    assert list(cd.adata.var_names) == ["SYM0", "SYM1"]
+    np.testing.assert_array_equal(cd.adata.X.toarray()[:, 0], raw_c[:, 0] + raw_c[:, 1])

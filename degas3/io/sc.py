@@ -13,7 +13,7 @@ import numpy as np
 from scipy import sparse
 
 from degas3.contracts import BulkData, CellData
-from degas3.io.bulk import strip_ensembl_version
+from degas3.io.bulk import load_gene_map, strip_ensembl_version
 from degas3.io.spatial import load_visium, load_xenium
 
 log = logging.getLogger(__name__)
@@ -39,9 +39,10 @@ def assert_integer_counts(matrix, where: str = "counts") -> None:
         )
 
 
-def _clean_genes(adata: ad.AnnData) -> ad.AnnData:
-    """Strip Ensembl versions; sum columns of duplicated gene names."""
-    names = np.array([strip_ensembl_version(g) for g in adata.var_names])
+def _clean_genes(adata: ad.AnnData, gene_map: str | Path | dict[str, str] | None = None) -> ad.AnnData:
+    """Strip Ensembl versions, apply optional gene map, and sum columns of duplicated gene names."""
+    mapping = load_gene_map(gene_map)
+    names = np.array([mapping.get(strip_ensembl_version(g), strip_ensembl_version(g)) for g in adata.var_names])
     if len(set(names)) == len(names):
         adata.var_names = names
         return adata
@@ -90,6 +91,7 @@ def load_cells(
     label_col: Optional[str] = None,
     sample_col: Optional[str] = None,
     spatial_key: Optional[str] = None,
+    gene_map: str | Path | dict[str, str] | None = None,
 ) -> CellData:
     """Load cells or spots, verify raw integer counts, strip gene versions, check obs columns.
 
@@ -102,7 +104,7 @@ def load_cells(
         raise ValueError(f"modality must be sc, st_cell or st_spot, got {modality!r}.")
     where = "layers['counts']" if "counts" in adata.layers else ".X"
     assert_integer_counts(get_counts(adata), where)
-    adata = _clean_genes(adata)
+    adata = _clean_genes(adata, gene_map=gene_map)
     if not adata.obs_names.is_unique:
         adata.obs_names_make_unique()
     for col_name, col in (("donor", donor_col), ("cluster", cluster_col), ("label", label_col), ("sample", sample_col)):

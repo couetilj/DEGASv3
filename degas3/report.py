@@ -288,8 +288,9 @@ def sec_de(b: Builder) -> str:
         name = str(meth.get("method", meth.get("name", "unknown")))
         if "wilcoxon" in name.lower():
             wil.append(d.name)
-        if meth.get("skipped") or meth.get("skip_reason"):
-            skipped.append(f"{d.name}: {meth.get('skip_reason', 'skipped')}")
+        skip_reason = meth.get("skipped_reason") or meth.get("skip_reason")
+        if meth.get("status") in ("skipped", "failed") or meth.get("skipped") or skip_reason:
+            skipped.append(f"{d.name}: {skip_reason or meth.get('status') or 'skipped'}")
         res = _csv(d / "results.csv")
         inner = [f"<p>Method: <b>{esc(name)}</b></p>"]
         if meth:

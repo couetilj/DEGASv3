@@ -36,6 +36,7 @@ def init_run(
     patient_col: Optional[str] = None,
     pheno_id_col: str = "sample_id",
     spatial_key: Optional[str] = None,
+    gene_map: Optional[str | Path] = None,
     already_log: bool = False,
     force: bool = False,
     **config_overrides: Any,
@@ -44,16 +45,18 @@ def init_run(
     rd = RunDir(run)
     if rd.config_path.exists() and not force:
         raise ValueError(f"{rd.config_path} exists; choose a new run directory or pass --force to overwrite inputs.")
+    gmap = gene_map or config_overrides.get("gene_map")
     bd = load_bulk(bulk, pheno, outcome=outcome, already_log=already_log, pheno_id_col=pheno_id_col,
-                   patient_col=patient_col or "patient_id", dataset_col=dataset_col or "dataset")
+                   patient_col=patient_col or "patient_id", dataset_col=dataset_col or "dataset", gene_map=gmap)
     cd = load_cells(cells, modality=modality, donor_col=donor_col, cluster_col=cluster_col,
-                    label_col=label_col, sample_col=sample_col, spatial_key=spatial_key)
+                    label_col=label_col, sample_col=sample_col, spatial_key=spatial_key, gene_map=gmap)
     cfg = RunConfig(
         bulk=str(Path(bulk).resolve()), pheno=str(Path(pheno).resolve()), cells=str(Path(cells).resolve()),
         outcome=bd.outcome_type, modality=cd.modality, already_log=already_log, donor_col=donor_col,
         cluster_col=cluster_col, label_col=label_col, sample_col=sample_col, dataset_col=dataset_col,
         patient_col=patient_col, spatial_key=cd.spatial_key,
-    ).merged(**config_overrides)
+        gene_map=str(Path(gmap).resolve()) if isinstance(gmap, (str, Path)) else None,
+    ).merged(**{k: v for k, v in config_overrides.items() if k != "gene_map"})
     rd.ensure("inputs")
     cfg.save(rd.root)
     save_bulk_npz(bd, rd.bulk_npz)

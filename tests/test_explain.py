@@ -97,6 +97,20 @@ def test_explain_without_donor_column(tmp_path, sim_dir):
     assert attr["donor_abs"].isna().all() and (attr["n_donors"] == 0).all()
 
 
+def test_explain_without_cluster_column(tmp_path, sim_dir):
+    root = make_explain_run(tmp_path / "run", sim_dir, sizes=(8,), donor=True)
+    cfg = RunConfig.load(root).merged()
+    cfg.cluster_col = None
+    cfg.save(root)
+    p = root / "scores" / "cell_scores.csv.gz"
+    df = pd.read_csv(p)
+    df["cluster"] = ""
+    df.to_csv(p, index=False)
+    payload = run_explain(root)
+    assert payload["clusters"] == ["all"]
+    assert (root / "explain" / "all" / "gene_attributions.csv").is_file()
+
+
 def test_explain_requires_scores_and_cli(tmp_path, sim_dir, monkeypatch):
     with pytest.raises(ValueError, match="degas3 score"):
         run_explain(tmp_path / "empty")

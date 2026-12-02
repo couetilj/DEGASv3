@@ -51,7 +51,7 @@ def read_scores(run: RunDir) -> pd.DataFrame:
     for col in ("cell_id", "ensemble_score"):
         if col not in df.columns:
             raise ValueError(f"{path} lacks column {col!r}; re-run the score stage.")
-    for col in ("donor", "cluster", "sample", "label"):
+    for col in ("donor", "cluster", "sample", "label", "dataset"):
         if col not in df.columns:
             df[col] = ""
     df["ensemble_score"] = df["ensemble_score"].astype(float)
