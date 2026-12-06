@@ -59,6 +59,10 @@ def cluster_adata(
     sc.pp.scale(hvg, max_value=10)
     n_comps = max(2, min(n_pcs, hvg.n_obs - 1, hvg.n_vars - 1))
     sc.pp.pca(hvg, n_comps=n_comps, random_state=seed)
+    # Newer scipy returns csr_array for distance graphs; older scanpy calls .getnnz(axis=1) on it.
+    import scipy.sparse as _sp
+    if hasattr(_sp, "csr_array") and not hasattr(_sp.csr_array, "getnnz") and hasattr(_sp.csr_array, "_getnnz"):
+        _sp.csr_array.getnnz = _sp.csr_array._getnnz
     sc.pp.neighbors(hvg, n_neighbors=min(n_neighbors, hvg.n_obs - 1), n_pcs=n_comps, random_state=seed)
     sc.tl.leiden(hvg, resolution=resolution, flavor="igraph", n_iterations=2, directed=False, random_state=seed)
     adata.obs[CLUSTER_KEY] = pd.Categorical(hvg.obs["leiden"].astype(str).values)
