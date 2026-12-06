@@ -183,21 +183,22 @@ def run_pathways(run: RunDir, cfg: RunConfig, gmt: Optional[str]) -> dict:
     if not run.stage_complete("de"):
         raise ValueError(f"de is not complete; run `degas3 de {run.root}` first.")
     sets, src = resolve_gene_sets(cfg, gmt)
-    summary = pd.read_csv(run.path(LAYOUT.DE, "summary.csv"), keep_default_na=False, dtype={"cluster": str})
+    summary = pd.read_csv(run.path(LAYOUT.DE, "summary.csv"), keep_default_na=False, dtype={"cluster": str, "directory": str})
     out = run.ensure(LAYOUT.PATHWAYS)
     rows, gsea_all = [], []
     for r in summary.itertuples():
         row = {c: None for c in SUMMARY_COLUMNS}
-        row.update(cluster=r.cluster, skipped_reason="")
+        row.update(cluster=str(r.cluster), skipped_reason="")
         rows.append(row)
-        res_path = run.path(LAYOUT.DE, r.directory, "results.csv")
+        dirname = str(r.directory)
+        res_path = run.path(LAYOUT.DE, dirname, "results.csv")
         if r.skipped_reason or not res_path.is_file():
             row["skipped_reason"] = f"no DE results ({r.skipped_reason or 'results.csv missing'})"
             continue
         res = pd.read_csv(res_path)
         rnk, rank_name = ranking_from_results(res, str(r.method))
         row.update(ranking=rank_name, n_ranked_genes=len(rnk))
-        dest = out / r.directory
+        dest = out / dirname
         dest.mkdir(parents=True, exist_ok=True)
         rnk.to_csv(dest / "ranking.csv", index=False)
         background = res["gene"].astype(str).tolist()

@@ -72,3 +72,24 @@ def test_prerank_recovers_planted_set(tmp_path, sim_dir):
     assert (run / "pathways" / "gsea_dotplot.png").is_file() and len(summ) == 3
     ora_high = pd.read_csv(run / "pathways" / c1 / "ora_high.csv").set_index("term")
     assert ora_high.loc["TOY_PLANTED_MODULE", "padj"] < 0.05
+
+
+def test_pathways_handles_numeric_cluster_directories(tmp_path, sim_dir):
+    run, _ = make_run(tmp_path, sim_dir, with_label=False, models=False)
+    assert run_de(run) == 0
+    # Simulate numeric Leiden cluster IDs in de/summary.csv (parsed as int without dtype=str).
+    de_dir = run / "de"
+    summ = pd.read_csv(de_dir / "summary.csv", dtype=str)
+    for i, row in summ.iterrows():
+        old = de_dir / row["directory"]
+        new = de_dir / str(i)
+        if old.exists() and old != new:
+            old.rename(new)
+        summ.at[i, "cluster"] = str(i)
+        summ.at[i, "directory"] = str(i)
+    summ.to_csv(de_dir / "summary.csv", index=False)
+    update_config_file(run, pathway_permutations=50)
+    ns = argparse.Namespace(run=str(run), gmt=str(GMT), collection=None, species=None)
+    assert cli_pathways(ns) == 0
+    out_summ = pd.read_csv(run / "pathways" / "summary.csv", dtype=str)
+    assert len(out_summ) == len(summ)
